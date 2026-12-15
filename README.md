@@ -1,2 +1,59 @@
-# react-chat-maker
-React components for a streaming chat UI.
+# Chat Maker for React
+
+Browser components and streaming bindings for [Chat Maker Core](https://github.com/adsqx/chat-maker-core). The application owns the endpoint, templates and CSS. No framework or parser is bundled with this adapter.
+
+## Install
+
+In a project using React 19 and React DOM 19, install one matching core and the adapter together. Replace the two revision placeholders with reviewed commit hashes. Use the core revision pinned in this adapter's `package.json` (version `0.0.0-stream.10`).
+
+```sh
+npm install 'git+https://github.com/adsqx/chat-maker-core.git#CORE_SHA' 'git+https://github.com/adsqx/react-chat-maker.git#ADAPTER_SHA'
+```
+
+Git installs use `prepare` to compile TypeScript. Review lifecycle scripts before allowing them. In a checkout, use Node 22.13+ or 24, then `npm install`, `npm test` and `npm pack`. The tests mount the adapter in jsdom and mock fetch. Git installation does not require either Chat Maker package to have a release on the npm registry.
+
+## Select the visible fields
+
+```tsx
+import { useLayoutEffect, useRef } from 'react';
+import { useTemplateStream } from '@adsq/chat-maker-react/stream';
+
+export function Reply() {
+  const box = useRef<HTMLDivElement>(null);
+  const stream = useTemplateStream({ mode: 'main', batchMs: 16 });
+  useLayoutEffect(() => stream.bind({
+    host: box.current!, path: 'choices[0].delta.content || content'
+  }), [stream]);
+
+  return <>
+    <div ref={box} />
+    <button onClick={() => stream.start({ url: '/api/chat' }).catch(console.error)}>
+      Start
+    </button>
+  </>;
+}
+```
+
+Use a dedicated empty HTML block per binding. Multiple fields can be visible at once, with optional `role` and `messageId` filters. Stream SSE or NDJSON; for example one line could be `{"id":"m","role":"assistant","content":"Hello"}`. Repeated deltas append, whereas `contentMode: 'snapshot'` treats each value as a replacement. Unbinding clears that slot. Late bindings replay matching data during an active request, not after it has ended.
+
+Custom `select` and `render` functions run on the UI thread. Selecting an object explicitly selects its subtree. Keep paths, URLs and renderers application-controlled. Validate provider data before custom rendering; do not insert untrusted HTML. Field projection is not an authorization boundary.
+
+For a single answer without custom slots use `useChatStream(ref, options)` from the same entry point. Start a request after mounting; `cancel()` interrupts it. Unmounting disposes the controller. Starting a new request replaces an active one.
+
+## Worker and batching
+
+Pass `mode: 'worker'` and `workerUrl` pointing to a trusted same-origin copy of `@adsq/chat-maker-core/stream.worker.mjs`. Serve that asset as JavaScript and allow it in the application's CSP. In Worker mode the Worker fetches and parses the response; main mode loads no Worker. Preserve the core's lazy main chunk when bundling. For detailed limits see the core README.
+
+Set `batchMs` (0–50, default 16) and `maxBatchCost` (1–1,048,576, default 65,536) at initialization or override them on an individual `start` request. The soft cap counts UTF-16 text units and 32 per markup operation at frame boundaries, not bytes or model tokens.
+
+## Existing history and manual input
+
+Import `ChatMaker` and `MessageField` from `@adsq/chat-maker-react`. The following fragment assumes existing `history` and a controller variable. Access `feed`, `getMessages`, `setMessages` and `reset` via the forwarded ref.
+
+```tsx
+<ChatMaker ref={controller} initialMessages={history}>
+  {m => <MessageField message={m} path="content" complete={m.complete} />}
+</ChatMaker>
+```
+
+Manual `feed` accepts decoded chunks and processes them on the main thread. For a live Worker stream, use the stream bindings above rather than feeding the same tokens again. The `connectChatHistory` helper is available from `/stream` for custom history slots.

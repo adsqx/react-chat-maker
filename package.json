@@ -1,0 +1,42 @@
+{
+  "name": "@adsq/chat-maker-react",
+  "version": "0.0.0-stream.10",
+  "type": "module",
+  "description": "React bindings for Chat Maker history, incremental Markdown, template fields and opt-in Worker streams",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adsqx/react-chat-maker.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./stream": {
+      "types": "./dist/stream.d.ts",
+      "import": "./dist/stream.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "test": "npm run build && node --conditions=browser --test test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@adsq/chat-maker-core": "0.0.0-stream.10",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@adsq/chat-maker-core": "git+https://github.com/adsqx/chat-maker-core.git#ba6c49b1204f32d519309cb23210a271b78188a8",
+    "typescript": "5.9.3",
+    "jsdom": "28.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@types/react": "19.3.4"
+  }
+}
