@@ -4,7 +4,7 @@ Browser components and streaming bindings for [Chat Maker Core](https://github.c
 
 ## Install
 
-In a project using React 19 and React DOM 19, install one matching core and the adapter together. Replace the two revision placeholders with reviewed commit hashes. Use the core revision pinned in this adapter's `package.json` (version `0.0.0-stream.11`).
+In a project using React 19 and React DOM 19, install one matching core and the adapter together. Replace the two revision placeholders with reviewed commit hashes. Use the core revision pinned in this adapter's `package.json` (version `0.0.0-stream.12`).
 
 ```sh
 npm install 'git+https://github.com/adsqx/chat-maker-core.git#CORE_SHA' 'git+https://github.com/adsqx/react-chat-maker.git#ADAPTER_SHA'
@@ -44,9 +44,11 @@ For a single answer without custom slots use `useChatStream(ref, options)` from 
 
 Pass `mode: 'worker'` and `workerUrl` pointing to a trusted same-origin copy of `@adsq/chat-maker-core/stream.worker.mjs`. Serve that asset as JavaScript and allow it in the application's CSP. In Worker mode the Worker fetches and parses the response; main mode loads no Worker. Preserve the core's lazy main chunk when bundling. For detailed limits see the core README.
 
-Set `batchMs` (0–50, default 16) and `maxBatchCost` (1–1,048,576, default 65,536) at initialization or override them on an individual `start` request. The soft cap counts UTF-16 text units and 32 per markup operation at frame boundaries, not bytes or model tokens.
+Set `batchMs` (0–50, default 16) and `maxBatchCost` (1–1,048,576, default 65,536) at initialization or override them on an individual `start` request. The soft cap counts UTF-16 units of selected input text or 32 per non-text custom selection at frame boundaries, not bytes or model tokens.
 
 ## Existing history and manual input
+
+Use `<ChatMaker ref={controller} initialMessages={history} />` for the default safe, live Markdown body. It uses the same core renderer as `/stream`, including leading-pipe tables and paired double-tilde strikethrough. The automatic body projects standard text paths only, never arbitrary provider objects. The body uses `.chat-answer[role="article"]` inside `.chat-message`. To select one different field, pass `contentField`. For a custom layout, supply a render function instead; it replaces the default body completely. Native JSX text stays plain.
 
 Import `ChatMaker` and `MessageField` from `@adsq/chat-maker-react`. The following fragment assumes existing `history` and a controller variable. Access `feed`, `getMessages`, `setMessages` and `reset` via the forwarded ref.
 

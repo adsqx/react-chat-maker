@@ -80,3 +80,44 @@ test('only the selected nested value is rendered, and unmount closes the stream'
   } finally { dispose(); }
   await assert.rejects(stream.start({ url: '/chat' }), /Disposed/);
 });
+
+test('without a template the shared Markdown body is live; custom children replace it', () => {
+  const app = createRoot(host);
+  const ref = createRef();
+  const render = (props, child) => flushSync(() => app.render(h(StrictMode, null, h(ChatMaker, { ref, ...props }, child))));
+  try {
+    render({});
+    const feed = frame => flushSync(() => ref.current.feed({ id: 'm', role: 'assistant', ...frame }));
+    feed({ delta: { tool: 'hidden' } });
+    assert.equal(host.textContent, '');
+    feed({ content: '**ready**' });
+    const body = host.querySelector('.chat-message[data-role="assistant"] .chat-answer[role="article"]');
+    const strong = body.querySelector('strong');
+    assert.equal(strong.textContent, 'ready');
+    feed({ content: ' <img onerror="bad">ok', complete: true, extra: { label: 'own' } });
+    assert.equal(body.querySelector('strong'), strong);
+    assert.equal(body.querySelector('img'), null);
+    assert.equal(body.textContent, 'ready ok');
+    render({ contentField: '{{extra.label}}' });
+    assert.equal(host.textContent, 'own');
+    render({}, message => h('aside', null, message.extra.label));
+    assert.equal(host.querySelector('.chat-answer'), null);
+    assert.equal(host.querySelector('aside').textContent, 'own');
+  } finally { app.unmount(); }
+});
+
+test('replacing a row removes a missing answer without rendering provider metadata', () => {
+  const app = createRoot(host);
+  const ref = createRef();
+  const row = { id: 'm', role: 'assistant' };
+  try {
+    flushSync(() => app.render(h(ChatMaker, { ref, initialMessages: [{ ...row, content: 'visible' }] })));
+    const body = host.querySelector('.chat-answer');
+    assert.equal(body.textContent, 'visible');
+    flushSync(() => ref.current.setMessages([{ ...row, thinking: 'hidden' }]));
+    assert.equal(host.querySelector('.chat-answer'), body);
+    assert.equal(host.textContent, '');
+    flushSync(() => ref.current.setMessages([{ ...row, choices: [{ delta: { content: '~~back~~' } }] }]));
+    assert.equal(body.querySelector('del').textContent, 'back');
+  } finally { app.unmount(); }
+});
