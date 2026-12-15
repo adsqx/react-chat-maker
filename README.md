@@ -4,7 +4,7 @@ Browser components and streaming bindings for [Chat Maker Core](https://github.c
 
 ## Install
 
-In a project using React 19 and React DOM 19, install one matching core and the adapter together. Replace the two revision placeholders with reviewed commit hashes. Use the core revision pinned in this adapter's `package.json` (version `0.0.0-stream.12`).
+In a project using React 19 and React DOM 19, install one matching core and the adapter together. Replace the two revision placeholders with reviewed commit hashes. Use the core revision pinned in this adapter's `package.json` (version `0.0.0-stream.13`).
 
 ```sh
 npm install 'git+https://github.com/adsqx/chat-maker-core.git#CORE_SHA' 'git+https://github.com/adsqx/react-chat-maker.git#ADAPTER_SHA'
@@ -66,3 +66,18 @@ Manual `feed` accepts decoded chunks and processes them on the main thread. For 
 Both MessageField and /stream use Chat Maker Core's FieldCodec and SafeDomOps. The framework owns the surrounding template. Pass a path such as `key.key2.key3`, `{{key.key2.key3}}` or `{{items[0].label || title}}`; only data paths are accepted, not executable expressions. Changing the selected path resets that field. Use the same ID for successive fragments. Identical adjacent text deltas append twice; set contentMode to snapshot when each incoming value replaces the preceding field. A correction does not rebuild surrounding rows. Restored records should include complete: true if no more text is expected. Host render callbacks remain the application's responsibility.
 
 For JSX pass the path as a string prop, e.g. `<MessageField message={row} path="{{key.key2.key3}}" />`. JSX expression evaluation and custom render functions stay on the main thread. A Worker only receives field descriptors for template bindings.
+
+## Field updates (stream.13)
+
+Configure a stable `fieldModes` map when creating ChatMaker. Use exact provider paths,
+for example `{ 'tool.matches': 'snapshot', 'meta.label': 'snapshot', 'content': 'delta' }`.
+When using a stream controller, pass the map in its `start` request instead.
+Unspecified text appends, including repeated tokens; status and results replace by
+default. Absent fields are preserved, explicit null clears the branch, and an
+explicit snapshot of a list replaces it (including an empty list).
+
+For a template stream, `bind({ host, path: 'status', when: value => value !== 'idle' })`
+gates the selected value before any trusted select/render callbacks. The predicate
+executes only in the host, not in the Worker. Only select data the host may receive:
+even a hidden value is available to the predicate. Keep the Worker assets and
+the core package at the same revision.
