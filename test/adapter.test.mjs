@@ -121,3 +121,35 @@ test('replacing a row removes a missing answer without rendering provider metada
     assert.equal(body.querySelector('del').textContent, 'back');
   } finally { app.unmount(); }
 });
+
+test('a React template gate clears, skips callbacks and reappears without replacing sibling Markdown', async t => {
+  const {stream, dispose}=mountTemplate();
+  const answer=document.createElement('div'), status=document.createElement('aside');
+  const projected=[];
+  let first;
+  try {
+    stream.bind({host:answer,path:'content'});
+    stream.bind({
+      host:status,path:'status',
+      when(value,meta){
+        assert.equal(meta.role,'assistant');
+        const strong=answer.querySelector('strong');
+        first??=strong;
+        assert.equal(strong,first);
+        return value==='found';
+      },
+      select(value){projected.push(value);return 'Found';}
+    });
+    const data=[
+      {content:'**Hello**',status:'found'},{status:'pending'}, {status:'found'},
+      {status:null}, {content:'!',status:'pending'}
+    ].map(row=>JSON.stringify({id:'m',...row})).join('\n');
+    t.mock.method(globalThis,'fetch',async()=>new Response(data));
+    await stream.start({url:'/chat'},rows=>assert.deepEqual(rows.map(row=>row.content),['**Hello**!']));
+    assert.deepEqual(projected,['found','found']);
+    assert.equal(status.textContent,'');
+    assert.equal(status.children.length,0);
+    assert.ok(first);
+    assert.equal(first,answer.querySelector('strong'));
+  } finally {dispose();}
+});
