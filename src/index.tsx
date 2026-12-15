@@ -76,7 +76,7 @@ export function MessageField({ message, path, complete, className, as }: Message
       boundHost.current = hostRef.current;
       rendererRef.current = hostRef.current ? new FieldRenderer(hostRef.current) : null;
     }
-    rendererRef.current?.update(pickPath(message, path), !!complete);
+    rendererRef.current?.project(message, path, complete ?? !!message?.complete);
   }, [message, path, complete, Tag]);
   return <Tag ref={hostRef} className={className} />;
 }

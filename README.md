@@ -4,7 +4,7 @@ Browser components and streaming bindings for [Chat Maker Core](https://github.c
 
 ## Install
 
-In a project using React 19 and React DOM 19, install one matching core and the adapter together. Replace the two revision placeholders with reviewed commit hashes. Use the core revision pinned in this adapter's `package.json` (version `0.0.0-stream.10`).
+In a project using React 19 and React DOM 19, install one matching core and the adapter together. Replace the two revision placeholders with reviewed commit hashes. Use the core revision pinned in this adapter's `package.json` (version `0.0.0-stream.11`).
 
 ```sh
 npm install 'git+https://github.com/adsqx/chat-maker-core.git#CORE_SHA' 'git+https://github.com/adsqx/react-chat-maker.git#ADAPTER_SHA'
@@ -57,3 +57,10 @@ Import `ChatMaker` and `MessageField` from `@adsq/chat-maker-react`. The followi
 ```
 
 Manual `feed` accepts decoded chunks and processes them on the main thread. For a live Worker stream, use the stream bindings above rather than feeding the same tokens again. The `connectChatHistory` helper is available from `/stream` for custom history slots.
+
+
+## One default renderer
+
+Both MessageField and /stream use Chat Maker Core's FieldCodec and SafeDomOps. The framework owns the surrounding template. Pass a path such as `key.key2.key3`, `{{key.key2.key3}}` or `{{items[0].label || title}}`; only data paths are accepted, not executable expressions. Changing the selected path resets that field. Use the same ID for successive fragments. Identical adjacent text deltas append twice; set contentMode to snapshot when each incoming value replaces the preceding field. A correction does not rebuild surrounding rows. Restored records should include complete: true if no more text is expected. Host render callbacks remain the application's responsibility.
+
+For JSX pass the path as a string prop, e.g. `<MessageField message={row} path="{{key.key2.key3}}" />`. JSX expression evaluation and custom render functions stay on the main thread. A Worker only receives field descriptors for template bindings.
