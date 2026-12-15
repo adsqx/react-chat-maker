@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ChatEngine, FieldRenderer, messageFieldTag, metadataKey, pickPath, type ChatEngineOptions } from '@adsq/chat-maker-core';
+import { DEFAULT_MESSAGE_PATH, ChatEngine, FieldRenderer, messageFieldTag, metadataKey, pickPath, type ChatEngineOptions } from '@adsq/chat-maker-core';
 
 export interface ChatMakerHandle {
   feed: (chunk: any | any[]) => void;     // push streamed chunk(s) — the "API"
@@ -11,7 +11,7 @@ export interface ChatMakerHandle {
 export interface ChatMakerProps extends ChatEngineOptions {
   initialMessages?: any[];
   /** Render-prop "template": receives each message, returns its UI (any layout). */
-  children: (message: any) => React.ReactNode;
+  children?: (message: any) => React.ReactNode;
   className?: string;
   messageKey?: (m: any) => string | number;
 }
@@ -47,7 +47,10 @@ export const ChatMaker = forwardRef<ChatMakerHandle, ChatMakerProps>(function Ch
           className="chat-message"
           data-role={metadataKey(pickPath(m, roleField)) ?? m.role}
         >
-          {children(m)}
+          {children ? children(m) : (
+            <MessageField message={m} path={engineOpts.contentField || DEFAULT_MESSAGE_PATH}
+              className="chat-answer" role="article" aria-label={metadataKey(pickPath(m, roleField)) ?? m.role} />
+          )}
         </div>
       ))}
     </div>
@@ -62,10 +65,12 @@ export interface MessageFieldProps {
   className?: string;
   /** host tag, default 'div'. */
   as?: string;
+  role?: React.AriaRole;
+  'aria-label'?: string;
 }
 
 /** Incremental safe DOM rendering for one Markdown field. */
-export function MessageField({ message, path, complete, className, as }: MessageFieldProps) {
+export function MessageField({ message, path, complete, className, as, role, 'aria-label': label }: MessageFieldProps) {
   const hostRef = useRef<HTMLElement | null>(null);
   const boundHost = useRef<HTMLElement | null>(null);
   const rendererRef = useRef<FieldRenderer | null>(null);
@@ -76,7 +81,7 @@ export function MessageField({ message, path, complete, className, as }: Message
       boundHost.current = hostRef.current;
       rendererRef.current = hostRef.current ? new FieldRenderer(hostRef.current) : null;
     }
-    rendererRef.current?.update(pickPath(message, path), !!complete);
+    rendererRef.current?.project(message, path, complete ?? !!message?.complete);
   }, [message, path, complete, Tag]);
-  return <Tag ref={hostRef} className={className} />;
+  return <Tag ref={hostRef} className={className} role={role} aria-label={label} />;
 }
