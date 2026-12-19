@@ -9,7 +9,7 @@ Use React 19 (`^19.0.0`) and a matching React DOM 19 for browser apps.
 Install one copy of Core alongside [@adsq/chat-maker-react](https://www.npmjs.com/package/@adsq/chat-maker-react) at the application root:
 
 ```sh
-npm install @adsq/chat-maker-core@0.0.0-stream.13 @adsq/chat-maker-react@0.0.0-stream.13
+npm install @adsq/chat-maker-core@0.0.0-stream.14 @adsq/chat-maker-react@0.0.0-stream.14
 ```
 
 The `next` dist-tag tracks the preview release for both packages. Use matching Core and adapter versions; pin the exact version for reproducible installs.
