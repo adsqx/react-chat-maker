@@ -1,87 +1,101 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { DEFAULT_MESSAGE_PATH, ChatEngine, FieldRenderer, messageFieldTag, metadataKey, pickPath, type ChatEngineOptions } from '@adsq/chat-maker-core';
+import React, { memo, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  DEFAULT_MESSAGE_PATH, FieldRenderer, messageFieldTag, metadataKey, pickPath, rowKey,
+  type ChatEngineOptions, type ChatMakerHandle, type ChatMessage
+} from '@adsq/chat-maker-core';
+import { createHistory, type Row } from './history.js';
 
-export interface ChatMakerHandle {
-  feed: (chunk: any | any[]) => void;     // push streamed chunk(s) — the "API"
-  reset: () => void;
-  getMessages: () => any[];               // serialize-friendly plain objects (persist to DB/localStorage)
-  setMessages: (msgs: any[]) => void;     // restore a saved conversation
-}
+export type { ChatMakerHandle, ChatMakerHandle as ChatController, ChatMessage, ChatEngineOptions, FieldModes } from '@adsq/chat-maker-core';
 
-export interface ChatMakerProps extends ChatEngineOptions {
-  initialMessages?: any[];
-  /** Render-prop "template": receives each message, returns its UI (any layout). */
-  children?: (message: any) => React.ReactNode;
+export interface ChatMakerProps<T extends object = ChatMessage> extends ChatEngineOptions {
+  ref?: React.Ref<ChatMakerHandle<T>>;
+  initialMessages?: readonly T[];
+  /** A custom template replaces the default body, even when it returns null. */
+  template?: (message: T) => React.ReactNode;
+  /** JSX shorthand for template. An explicit template takes precedence. */
+  children?: (message: T) => React.ReactNode;
   className?: string;
-  messageKey?: (m: any) => string | number;
+  messageKey?: (message: T) => string | number;
 }
 
-export const ChatMaker = forwardRef<ChatMakerHandle, ChatMakerProps>(function ChatMaker(props, ref) {
-  const { initialMessages, children, className, messageKey, ...engineOpts } = props;
+function defaultKey(message: object, index: number, idField: string, split: boolean) {
+  const id = metadataKey(pickPath(message, 'id')) ?? metadataKey(pickPath(message, idField));
+  return id === undefined ? 'anonymous:' + index :
+    'id:' + rowKey(id, metadataKey(pickPath(message, 'role')), split);
+}
 
-  const engineRef = useRef<ChatEngine | null>(null);
-  if (!engineRef.current) {
-    engineRef.current = new ChatEngine(engineOpts);
-    if (initialMessages && initialMessages.length) engineRef.current.setMessages(initialMessages);
-  }
-  const [messages, setMessages] = useState<any[]>(() => engineRef.current!.getMessages());
-
-  useImperativeHandle(ref, () => ({
-    feed: (chunk) => setMessages(engineRef.current!.feed(chunk)),
-    reset: () => { engineRef.current!.reset(); setMessages([]); },
-    getMessages: () => engineRef.current!.getMessages(),
-    setMessages: (msgs) => { engineRef.current!.setMessages(msgs); setMessages(engineRef.current!.getMessages()); },
-  }), []);
-
-  const roleField = engineOpts.roleField ?? 'role';
-  const idField = engineOpts.idField ?? 'message.message_id';
+export function ChatMaker<T extends object = ChatMessage>(props: ChatMakerProps<T>) {
+  const { ref, initialMessages, template, children, className, messageKey, ...options } = props;
+  const [history] = useState(() => createHistory<T>(options, initialMessages));
+  const rows = useSyncExternalStore(history.rows.subscribe, history.rows.read, history.rows.read);
+  useLayoutEffect(() => history.setCustomKey(messageKey), [history, messageKey]);
+  useImperativeHandle(ref, () => history.api, [history]);
 
   return (
     <div className={className}>
-      {messages.map((m, index) => (
-        <div
-          key={messageKey ? messageKey(m) : JSON.stringify([
-            m.id ?? metadataKey(pickPath(m, idField)) ?? index,
-            engineOpts.splitOnRoleChange ? m.role : null
-          ])}
-          className="chat-message"
-          data-role={metadataKey(pickPath(m, roleField)) ?? m.role}
-        >
-          {children ? children(m) : (
-            <MessageField message={m} path={engineOpts.contentField || DEFAULT_MESSAGE_PATH}
-              className="chat-answer" role="article" aria-label={metadataKey(pickPath(m, roleField)) ?? m.role} />
-          )}
-        </div>
+      {rows.map((row, index) => (
+        <MessageRow
+          key={messageKey ? messageKey(row.read()) : defaultKey(row.read(), index,
+            options.idField ?? 'message.message_id', !!options.splitOnRoleChange)}
+          row={row}
+          template={template ?? children}
+          roleField={options.roleField ?? 'role'}
+          path={options.contentField || DEFAULT_MESSAGE_PATH}
+        />
       ))}
     </div>
   );
-});
+}
 
-export interface MessageFieldProps {
-  message: any;
-  /** dot/bracket path with || fallbacks, e.g. "content || choices[0].delta.content". */
+interface RowProps<T extends object> {
+  row: Row<T>;
+  template?: ChatMakerProps<T>['template'];
+  roleField: string;
+  path: string;
+}
+
+function RowView<T extends object>({ row, roleField, template, path }: RowProps<T>) {
+  const message = useSyncExternalStore(row.subscribe, row.read, row.read);
+  const role = metadataKey(pickPath(message, roleField)) ?? metadataKey(pickPath(message, 'role'));
+  return (
+    <div className="chat-message" data-role={role}>
+      {template ? template(message) : (
+        <MessageField message={message} path={path} className="chat-answer" role="article" aria-label={role} />
+      )}
+    </div>
+  );
+}
+
+// Preserve the generic call signature through React.memo.
+const MessageRow = memo(RowView) as typeof RowView;
+
+export interface MessageFieldProps<T = unknown> {
+  message: T;
+  /** Dot/bracket path with || fallbacks, e.g. "content || choices[0].delta.content". */
   path: string;
   complete?: boolean;
   className?: string;
-  /** host tag, default 'div'. */
+  /** Safe HTML container, default 'div'. */
   as?: string;
   role?: React.AriaRole;
   'aria-label'?: string;
 }
 
 /** Incremental safe DOM rendering for one Markdown field. */
-export function MessageField({ message, path, complete, className, as, role, 'aria-label': label }: MessageFieldProps) {
+export function MessageField<T>({ message, path, complete, className, as, role, 'aria-label': label }: MessageFieldProps<T>): React.JSX.Element {
   const hostRef = useRef<HTMLElement | null>(null);
-  const boundHost = useRef<HTMLElement | null>(null);
-  const rendererRef = useRef<FieldRenderer | null>(null);
-  const Tag = messageFieldTag(as) as any;
+  const binding = useRef<{ host: HTMLElement; renderer: FieldRenderer } | null>(null);
+  const tag = messageFieldTag(as);
+  const selected: unknown = pickPath(message, path);
+  const done = complete ?? !!pickPath(message, 'complete');
 
-  useEffect(() => {
-    if (hostRef.current !== boundHost.current) {
-      boundHost.current = hostRef.current;
-      rendererRef.current = hostRef.current ? new FieldRenderer(hostRef.current) : null;
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    if (binding.current?.host !== host) {
+      binding.current = { host, renderer: new FieldRenderer(host) };
     }
-    rendererRef.current?.project(message, path, complete ?? !!message?.complete);
-  }, [message, path, complete, Tag]);
-  return <Tag ref={hostRef} className={className} role={role} aria-label={label} />;
+    binding.current.renderer.projectValue(selected, path, done);
+  }, [selected, done, path, tag]);
+  return React.createElement(tag, { ref: hostRef, className, role, 'aria-label': label });
 }

@@ -8,11 +8,12 @@ for (const name of ['window', 'document', 'HTMLElement', 'Node', 'Element', 'loc
 }
 const host = document.querySelector('main');
 
-const { createElement: h, createRef, StrictMode } = await import('react');
+const { createElement: h, createRef, StrictMode, useLayoutEffect } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { flushSync } = await import('react-dom');
 const { ChatMaker, MessageField } = await import('@adsq/chat-maker-react');
-const { useTemplateStream } = await import('@adsq/chat-maker-react/stream');
+const { FieldRenderer } = await import('@adsq/chat-maker-core');
+const { useTemplateStream, useChatStream } = await import('@adsq/chat-maker-react/stream');
 
 function mountHistory() {
   const app = createRoot(host);
@@ -152,4 +153,160 @@ test('a React template gate clears, skips callbacks and reappears without replac
     assert.ok(first);
     assert.equal(first,answer.querySelector('strong'));
   } finally {dispose();}
+});
+
+test('one commit per touched row, no history templates or unchanged sibling fields', t => {
+  const app = createRoot(host);
+  const ref = createRef();
+  const calls = [];
+  const initialMessages = Array.from({length: 100}, (_, i) => ({ id: String(i), content: 'old' }));
+  const template = m => {
+    calls.push(m.id);
+    return h('section', null,
+      h(MessageField, { message: m, path: 'content' }),
+      h(MessageField, { message: m, path: 'tool.result', as: 'aside' }));
+  };
+  try {
+    flushSync(() => app.render(h(ChatMaker, {
+      ref, template, initialMessages, fieldModes: { 'tool.result': 'snapshot' }
+    }, () => 'ignored')));
+    const feed = input => flushSync(() => ref.current.feed(input));
+    const saved = ref.current.getMessages();
+    calls.length = 0;
+    feed([{id: 'live', content: '**Hi**', tool: {result: 'wait'}}, {id:'live', content:'!'}]);
+    assert.deepEqual(calls, ['live']);
+    assert.equal(saved.length, 100);
+    const live = host.querySelector('.chat-message:last-child');
+    const strong = live.querySelector('strong');
+    const result = live.querySelector('aside');
+    const writes = t.mock.method(FieldRenderer.prototype, 'update');
+    calls.length = 0;
+    feed([{id: 'live', tool: {result:'found'}}, {id:'live', tool:{result:'done'}}]);
+    feed([{}, null, {type:'thinking'}]);
+    assert.deepEqual(calls, ['live']);
+    assert.deepEqual(writes.mock.calls.map(c => c.arguments[0]), ['done']);
+    assert.equal(result.textContent, 'done');
+    assert.equal(live.querySelector('strong'), strong);
+    feed([{id:'0', content:'A'}, {id:'live', content:'!'}, {id:'0', content:'B'}]);
+    assert.equal(host.querySelector('.chat-message').textContent, 'oldAB');
+    assert.equal(live.textContent, 'Hi!!done');
+    assert.equal(saved[0].content, 'old');
+    feed({id:'live', tool:null});
+    assert.equal(result.textContent, '');
+  } finally { app.unmount(); }
+});
+
+test('custom key changes remount only the selected row and setMessages can reorder it', () => {
+  const app = createRoot(host);
+  const ref = createRef();
+  try {
+    const initialMessages = [{id:'a', status:'first'}, {id:'b', status:'next'}];
+    flushSync(() => app.render(h(ChatMaker, {
+      ref, initialMessages, messageKey: m => m.status, template: m => m.status
+    })));
+    const rows = () => [...host.querySelectorAll('.chat-message')];
+    const [a, b] = rows();
+    flushSync(() => ref.current.feed({id:'a', status:'changed'}));
+    const [changed, other] = rows();
+    assert.notEqual(changed, a);
+    assert.equal(other, b);
+    flushSync(() => ref.current.setMessages([...ref.current.getMessages()].reverse()));
+    assert.equal(rows()[0], b);
+    assert.equal(rows()[1], changed);
+  } finally { app.unmount(); }
+});
+
+test('equivalent inline fields keep an active SSE request, maxMessages reaches Core', async t => {
+  const app = createRoot(host);
+  const box = createRef();
+  let stream, body;
+  function Demo() {
+    stream = useChatStream(box, {
+      mode:'main', batchMs:0, maxMessages:1,
+      additionalFields: [{name:'tool', path:'tool.text'}]
+    });
+    return h('section', {ref:box});
+  }
+  const render = () => flushSync(() => app.render(h(StrictMode, null, h(Demo))));
+  const { promise: opened, resolve } = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    start(controller) { body = controller; resolve(); }
+  })));
+  const send = frame => body.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(frame) + '\n\n'));
+  try {
+    render();
+    const first = stream;
+    const run = stream.start({url:'/chat', protocol:'sse'});
+    await opened;
+    send({id:'a', content:'hello'});
+    render();
+    assert.equal(stream, first);
+    send({id:'a', tool:{text:'ready'}});
+    send({id:'b', content:'over limit'});
+    body.close();
+    await assert.rejects(run, /Too many/);
+    assert.equal(box.current.textContent, 'helloready');
+  } finally { app.unmount(); }
+});
+
+test('reconfiguring a template releases occupied hosts before layout effects rebind', async t => {
+  const app = createRoot(host);
+  const box = createRef();
+  let stream;
+  function Demo({maxMessages}) {
+    const next = useTemplateStream({mode:'main', maxMessages});
+    stream = next;
+    useLayoutEffect(() => next.bind({host:box.current, path:'content'}), [next]);
+    return h('section', {ref:box});
+  }
+  const render = maxMessages => flushSync(() => app.render(h(StrictMode, null, h(Demo, {maxMessages}))));
+  t.mock.method(globalThis, 'fetch', async () => new Response('{"id":"a","content":"ready"}\n'));
+  try {
+    render(1);
+    const old = stream;
+    await old.start({url:'/chat'});
+    assert.equal(box.current.textContent, 'ready');
+    render(2);
+    assert.notEqual(stream, old);
+    assert.equal(box.current.textContent, '');
+    await assert.rejects(old.start({url:'/chat'}), /Disposed/);
+    await stream.start({url:'/chat'});
+    assert.equal(box.current.textContent, 'ready');
+  } finally { app.unmount(); }
+});
+
+test('switching a field path or host reprojects an equal value, then clears missing text', () => {
+  const app = createRoot(host);
+  const message = {answer:'**ready**', other:'**ready**'};
+  const render = (path, as) => flushSync(() =>
+    app.render(h(MessageField, {message, path, as})));
+  try {
+    render('answer', 'section');
+    const first = host.querySelector('section strong');
+    assert.equal(first.textContent, 'ready');
+    render('other', 'section');
+    const second = host.querySelector('section strong');
+    assert.ok(second);
+    assert.notEqual(first, second);
+    render('other', 'aside');
+    assert.equal(host.querySelector('aside strong').textContent, 'ready');
+    render('missing', 'aside');
+    assert.equal(host.textContent, '');
+  } finally { app.unmount(); }
+});
+
+test('split roles keep independent Markdown nodes through an interleaved batch', () => {
+  const app = createRoot(host);
+  const ref = createRef();
+  try {
+    flushSync(() => app.render(h(ChatMaker, { ref, splitOnRoleChange: true })));
+    const feed = input => flushSync(() => ref.current.feed(input));
+    feed([{id:'m',role:'assistant',content:'**A**'}, {id:'m',role:'tool',content:'**T**'}]);
+    const assistant = host.querySelector('[data-role=assistant] strong');
+    const tool = host.querySelector('[data-role=tool] strong');
+    feed([{id:'m',role:'tool',content:'!'}, {id:'m',role:'assistant',content:'?'}]);
+    assert.equal(host.textContent, 'A?T!');
+    assert.equal(host.querySelector('[data-role=assistant] strong'), assistant);
+    assert.equal(host.querySelector('[data-role=tool] strong'), tool);
+  } finally { app.unmount(); }
 });
