@@ -32,7 +32,7 @@
     "react": "^19.0.0"
   },
   "devDependencies": {
-    "@adsq/chat-maker-core": "0.0.0-stream.14",
+    "@adsq/chat-maker-core": "git+https://github.com/adsqx/chat-maker-core.git#bedfe847c144d5c0ad22fde408480ccffcddc203",
     "typescript": "5.9.3",
     "jsdom": "28.1.0",
     "react": "19.3.1",
