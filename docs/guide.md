@@ -60,7 +60,7 @@ Both hooks forward `maxMessages` (1–65,536, default 1,024). A `start` request 
 
 ## Existing history and manual input
 
-Use `<ChatMaker ref={controller} initialMessages={history} />` for the default safe, live Markdown body. It uses the same core renderer as `/stream`, including leading-pipe tables and paired double-tilde strikethrough. The automatic body projects standard text paths only, never arbitrary provider objects. The body uses `.chat-answer[role="article"]` inside `.chat-message`. To select one different field, pass `contentField`. For a custom layout, supply a render function instead; it replaces the default body completely. Native JSX text stays plain.
+Use `<ChatMaker ref={controller} initialMessages={history} />` for the default safe, live Markdown body. It uses the same core renderer as `/stream`, including tables, task lists, strikethrough and bare links. The automatic body projects standard text paths only, never arbitrary provider objects. The body uses `.chat-answer[role="article"]` inside `.chat-message`. To select one different field, pass `contentField`. For a custom layout, supply a render function instead; it replaces the default body completely. Native JSX text stays plain.
 
 Pass the row type to `ChatMaker` and `ChatMakerHandle` (also exported as `ChatController`). A typed history can supply the row type by inference. The same row reaches the `template` prop, its JSX children shorthand and `messageKey`. If both render functions are present, `template` wins. A template returning `null` hides the body. The generic describes your application data and does not validate network input.
 
